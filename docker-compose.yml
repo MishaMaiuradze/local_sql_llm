@@ -1,0 +1,78 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database for internal system data
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_DB=sql_llm_system
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres123
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d
+    networks:
+      - sql_llm_network
+
+  # Redis for caching
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - sql_llm_network
+
+  # LLM API Service
+  llm_api:
+    build:
+      context: ./llm_api
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      # Internal PostgreSQL connection for system data
+      - POSTGRES_URL=postgresql://postgres:postgres123@postgres:5432/sql_llm_system
+      # External SQL Server connection (credentials from .env file)
+      - EXTERNAL_SQL_SERVER_URL=${EXTERNAL_SQL_SERVER_URL}
+      - EXTERNAL_SQL_SERVER_USER=${EXTERNAL_SQL_SERVER_USER}
+      - EXTERNAL_SQL_SERVER_PASSWORD=${EXTERNAL_SQL_SERVER_PASSWORD}
+      - EXTERNAL_SQL_SERVER_DATABASE=${EXTERNAL_SQL_SERVER_DATABASE}
+      - REDIS_URL=redis://redis:6379
+      - MODEL_PATH=/app/models
+      - SECRET_KEY=${SECRET_KEY:-your-secret-key-here}
+    volumes:
+      - llm_models:/app/models
+      - ./llm_api:/app
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - sql_llm_network
+
+  # Web UI Service
+  web_ui:
+    build:
+      context: ./web_ui
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:8000
+      - REACT_APP_WS_URL=ws://localhost:8000
+    depends_on:
+      - llm_api
+    networks:
+      - sql_llm_network
+
+volumes:
+  postgres_data:
+  redis_data:
+  llm_models:
+
+networks:
+  sql_llm_network:
+    driver: bridge 
